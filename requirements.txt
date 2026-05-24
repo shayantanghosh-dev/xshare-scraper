@@ -19,3 +19,7 @@ APScheduler>=3.10.0
 
 # Env
 python-dotenv>=1.0.0
+
+# Manual Button
+flask==3.1.0
+waitress==3.0.2
