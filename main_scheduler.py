@@ -50,7 +50,7 @@ logging.basicConfig(
 sys.path.insert(0, os.path.dirname(__file__))
 
 import pandas as pd
-from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 # ── Connector imports ──────────────────────────────────────────────────────────
@@ -481,13 +481,13 @@ def _run_isolated(
 #  MASTER JOB
 # ══════════════════════════════════════════════════════════════════════════════
 
-def run_all_scrapers() -> None:
+def run_all_scrapers(trigger: str = "schedule") -> dict:
     global _run_count
     _run_count += 1
 
     ts    = datetime.now().strftime("%Y-%m-%d  %H:%M:%S")
     start = datetime.now()
-    _banner(f"RUN #{_run_count}   {ts}")
+    _banner(f"RUN #{_run_count}   {ts}   (trigger: {trigger})")
 
     category_totals: dict[str, dict] = {}
     for _, cat, _ in SCRAPERS:
@@ -523,17 +523,132 @@ def run_all_scrapers() -> None:
         for s in failed:
             print(f"    ✗  {s}")
 
-    print(f"\n  Next run in 6 hours.\n")
+    print(f"\n  Next scheduled run in 6 hours.\n")
+
+    return {
+        "run_count": _run_count,
+        "trigger":   trigger,
+        "started_at":  start.isoformat(),
+        "finished_at": datetime.now().isoformat(),
+        "duration_s":  elapsed,
+        "totals":      category_totals,
+        "failed":      failed,
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  ENTRY POINT
+#  GUARDED RUNNER  (manual trigger + schedule share one lock so they never overlap)
 # ══════════════════════════════════════════════════════════════════════════════
 
-if __name__ == "__main__":
-    _banner("xShare Scheduler  v7")
+import threading
+
+_run_lock = threading.Lock()
+_status = {
+    "running":      False,
+    "trigger":      None,      # "schedule" | "manual" | "startup"
+    "started_at":   None,
+    "finished_at":  None,
+    "last_summary": None,      # dict returned by run_all_scrapers()
+    "last_error":   None,
+}
+
+
+def _guarded_run(trigger: str) -> bool:
+    """Run all scrapers if not already running. Returns True if it actually ran,
+    False if a run was already in progress (so it was skipped)."""
+    if not _run_lock.acquire(blocking=False):
+        _warn(f"Run requested (trigger: {trigger}) but a scrape is already in progress — skipped.")
+        return False
+    try:
+        _status.update(
+            running     = True,
+            trigger     = trigger,
+            started_at  = datetime.now().isoformat(),
+            finished_at = None,
+            last_error  = None,
+        )
+        try:
+            summary = run_all_scrapers(trigger=trigger)
+            _status["last_summary"] = summary
+        except Exception as exc:                       # safety net — keep the service alive
+            _status["last_error"] = str(exc)
+            _fail(f"Run crashed (trigger: {trigger}): {exc}")
+            traceback.print_exc()
+        return True
+    finally:
+        _status.update(running=False, finished_at=datetime.now().isoformat())
+        _run_lock.release()
+
+
+def _run_in_background(trigger: str) -> bool:
+    """Kick off a guarded run in a daemon thread. Returns False if one is already
+    running (so the caller can respond 409), True if a new run was started."""
+    if _status["running"]:
+        return False
+    t = threading.Thread(target=_guarded_run, args=(trigger,), daemon=True)
+    t.start()
+    return True
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WEB SERVICE  (exposes a manual trigger so you don't have to wait 6 hours)
+# ══════════════════════════════════════════════════════════════════════════════
+#
+#   GET  /         → health check
+#   GET  /status   → { running, trigger, started_at, finished_at, last_summary }
+#   POST /scrape   → starts a run in the background, returns 202 immediately.
+#                    Returns 409 if a run is already in progress.
+#
+# Set TRIGGER_SECRET to require an "X-Trigger-Secret" header on POST /scrape.
+# Set ALLOWED_ORIGIN to lock CORS to your frontend's domain (default "*").
+
+from flask import Flask, jsonify, request
+
+app = Flask(__name__)
+
+ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "*")
+TRIGGER_SECRET = os.environ.get("TRIGGER_SECRET")  # optional
+
+
+@app.after_request
+def _cors(resp):
+    resp.headers["Access-Control-Allow-Origin"]  = ALLOWED_ORIGIN
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Trigger-Secret"
+    return resp
+
+
+@app.route("/", methods=["GET"])
+def _health():
+    return jsonify(ok=True, service="xShare Scheduler", run_count=_run_count)
+
+
+@app.route("/status", methods=["GET"])
+def _status_route():
+    return jsonify(_status)
+
+
+@app.route("/scrape", methods=["POST", "OPTIONS"])
+def _scrape_route():
+    if request.method == "OPTIONS":          # CORS preflight
+        return ("", 204)
+
+    if TRIGGER_SECRET:
+        supplied = request.headers.get("X-Trigger-Secret", "")
+        if supplied != TRIGGER_SECRET:
+            return jsonify(ok=False, error="unauthorized"), 401
+
+    started = _run_in_background(trigger="manual")
+    if not started:
+        return jsonify(ok=False, error="already_running", status=_status), 409
+    return jsonify(ok=True, message="Scrape started", status=_status), 202
+
+
+def _start_scheduler() -> None:
+    """Run the first scrape on boot, then arm the 6-hour background schedule."""
+    _banner("xShare Scheduler  v8  (web-triggerable)")
     print()
-    print("  Schedule:  every 6 hours")
+    print("  Schedule:  every 6 hours  +  manual POST /scrape")
     print("  Sources:   Unstop · Devfolio · Devpost · HackerEarth")
     print("             Unstop Internships · Buddy4Study Scholarships")
     print("             LinkedIn Jobs (4 roles merged) · Indeed Jobs  (Apify)")
@@ -542,22 +657,43 @@ if __name__ == "__main__":
 
     _check_env()
 
-    run_all_scrapers()
+    if TRIGGER_SECRET:
+        _ok("Manual /scrape protected by TRIGGER_SECRET")
+    else:
+        _warn("TRIGGER_SECRET not set — /scrape is open to anyone who knows the URL")
 
-    scheduler = BlockingScheduler(timezone="Asia/Kolkata")
+    # First run on boot, in the background, so the web server can bind to $PORT
+    # immediately (Railway marks the deploy healthy as soon as the port is open).
+    _run_in_background(trigger="startup")
+
+    scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
     scheduler.add_job(
-        run_all_scrapers,
+        lambda: _guarded_run(trigger="schedule"),
         IntervalTrigger(hours=6),
         id            = "xshare_6h",
         name          = "xShare — Every 6 Hours",
         max_instances = 1,
         coalesce      = True,
     )
+    scheduler.start()
+    print(f"\n  Scheduler armed.  Web service ready.\n")
 
-    print(f"  Scheduler armed.  Press Ctrl+C to stop.\n")
 
+
+if __name__ == "__main__":
+    # 1) Run the first scrape (background) + arm the 6-hour schedule.
+    _start_scheduler()
+
+    # 2) Serve the web app so POST /scrape can trigger runs on demand.
+    #    Railway provides $PORT; default to 8080 for local testing.
+    port = int(os.environ.get("PORT", 8080))
+
+    # Prefer waitress (a small production WSGI server) if it's installed;
+    # fall back to Flask's built-in server otherwise.
     try:
-        scheduler.start()
-    except KeyboardInterrupt:
-        print("\nStopped.")
-        scheduler.shutdown()
+        from waitress import serve
+        print(f"  Serving on 0.0.0.0:{port} (waitress)\n")
+        serve(app, host="0.0.0.0", port=port)
+    except ImportError:
+        print(f"  Serving on 0.0.0.0:{port} (flask dev server)\n")
+        app.run(host="0.0.0.0", port=port)
