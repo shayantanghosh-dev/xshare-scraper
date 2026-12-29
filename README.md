@@ -1,18 +1,36 @@
-# XShare Scraper
+<h1 align="center">XShare Scraper</h1>
+<p align="center"><b>Scheduled ingestion service · Multi-source connectors · Supabase synchronization</b></p>
+<p align="center">Python 3.12 · Playwright · APScheduler · Supabase · Flask</p>
+
+## Overview
+
+Built as part of the XShare Software Development Internship (Jan–Apr 2026), this service consolidates external career opportunities into PostgreSQL, automatically refreshes configured sources and deduplicates listings by stable source URL. The React companion provides the user-facing presentation.
+
 
 Python 3.12 ingestion service for XShare. Playwright handles browser-dependent sources; Requests handles direct HTTP sources; Apify tasks supply LinkedIn and Indeed jobs. APScheduler runs every six hours, with an optional startup run. Flask/Waitress exposes health and authenticated operational endpoints.
 
 ## Architecture
 
-```text
-External sources -> Python connectors -> URL deduplication / upsert
-                                            |
-                                            v
-                                    Supabase PostgreSQL
-                                            |
-                                            v
-                                     React dashboard
+```mermaid
+flowchart LR
+    S["Authorized sources / Apify tasks"] --> C["Source-specific connectors"]
+    A["APScheduler: six-hour cadence"] --> C
+    C --> V["Normalize, deduplicate and batch upsert"]
+    V --> D[("Supabase PostgreSQL")]
+    D --> W["XShare Dashboard"]
+    H["Flask health / protected trigger"] --> A
 ```
+
+### Connector scope
+
+| Source category | Connectors |
+|---|---|
+| Hackathons | Unstop, Devfolio, Devpost, HackerEarth |
+| Internships | Unstop internships |
+| Scholarships | Buddy4Study |
+| Jobs | LinkedIn and Indeed via authorized Apify tasks |
+
+Only explicitly enabled, authorized sources run. No public live ingestion claim is made; refer to the configuration and verification steps below.
 
 Companion frontend: [XShare Dashboard](https://github.com/shayantanghosh-dev/XShare-Dashboard).
 
@@ -64,6 +82,10 @@ Records are deduplicated and upserted using URL (scholarships: detail_url). Thes
 
 Dependencies are bounded where appropriate but not fully locked or security-audited in this delivery. Run a Python dependency audit (e.g. pip-audit in a separate tooling environment) and record tested versions before deployment.
 
-## Release status
+## Operational verification and release status
 
 Synchronization and scheduler-configuration unit tests cover deduplication and explicit source opt-in. Python syntax checks, Docker build and health endpoint checks were reported as passing during development. Live ingestion, Chromium source interactions and Apify integrations require further verification. No active hosted deployment is claimed.
+
+---
+
+<p align="center"><sub>Built by <a href="https://github.com/shayantanghosh-dev">Shayantan Ghosh</a> · XShare internship engineering project</sub></p>
