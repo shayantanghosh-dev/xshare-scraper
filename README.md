@@ -40,14 +40,14 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Copy `.env.example` to `.env`. Set the Supabase URL and server-side key (never put this key in the frontend). Use a dedicated demo database; review the dashboard repository's SQL files. Configure a long random `TRIGGER_SECRET` for operational endpoints. Optional Apify token and task IDs must belong to your authorized account; blank task IDs skip jobs. Keep `ENABLE_SCRAPING=false` until database verification is complete. Direct connector scripts can write independently of this scheduler flag; do not run them against production.
+Copy `.env.example` to `.env`. Set the Supabase URL and server-side key (never put this key in the frontend). Use a dedicated demo database; review the dashboard repository's SQL files. Configure a long random `TRIGGER_SECRET` for operational endpoints. Optional Apify token and task IDs must belong to your authorized account; blank task IDs skip jobs. Keep `ENABLE_SCRAPING=false` until database verification is complete. To enable scheduled ingestion, set `ENABLE_SCRAPING=true` and list only verified and authorized sources in `ENABLED_SOURCES` (comma-separated: `unstop-hackathons,devfolio,devpost,hackerearth,unstop-internships,buddy4study,linkedin,indeed`). Startup runs are off unless `SCRAPE_ON_STARTUP=true`; otherwise the scheduler waits for the first six-hour interval or a server-side authenticated trigger. Never put `TRIGGER_SECRET` in the frontend. If you plan continuous scheduled ingestion, a service that sleeps on idle is not a reliable scheduler. Direct connector scripts can write independently of this scheduler flag; do not run them against production.
 
 ```powershell
 .\.venv\Scripts\python.exe test_connection.py
 .\.venv\Scripts\python.exe main_scheduler.py
 ```
 
-GET `/` is a public health check; GET `/status` and POST `/scrape` require `X-Trigger-Secret`. With scraping disabled, authorized POST returns 503; when enabled, it returns 202 or 409 if busy. Run one scheduler instance only (the lock is process-local).
+GET `/` is a public health check that reports whether scraping is enabled; GET `/status` and POST `/scrape` require `X-Trigger-Secret`. With scraping disabled, authorized POST returns 503; when enabled, it returns 202 or 409 if busy. Run one scheduler instance only (the lock is process-local).
 
 ## Docker
 
@@ -66,4 +66,4 @@ Dependencies are bounded where appropriate but not fully locked or security-audi
 
 ## Release status
 
-Three synchronization unit tests, Python syntax checks, Docker build and health endpoint checks were reported as passing during development. Live ingestion, Chromium source interactions and Apify integrations require further verification. No active hosted deployment is claimed.
+Synchronization and scheduler-configuration unit tests cover deduplication and explicit source opt-in. Python syntax checks, Docker build and health endpoint checks were reported as passing during development. Live ingestion, Chromium source interactions and Apify integrations require further verification. No active hosted deployment is claimed.

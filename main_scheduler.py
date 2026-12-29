@@ -71,6 +71,7 @@ from connectors.linkedin_jobs      import save_to_supabase  as linkedin_save
 from connectors.indeed_jobs        import save_to_supabase  as indeed_save
 
 from utils.supabase_client import supabase
+from utils.scheduler_config import enabled_sources
 
 BATCH_SIZE = 500
 W          = 60
@@ -351,16 +352,16 @@ def _run_indeed_jobs() -> tuple[int, int, int]:
 #  SCRAPER REGISTRY  (runs every 6 hours)
 # ══════════════════════════════════════════════════════════════════════════════
 
-SCRAPERS = [
-    ("Unstop",          "Hackathons",   _run_unstop_hackathons),
-    ("Devfolio",        "Hackathons",   _run_devfolio),
-    ("Devpost",         "Hackathons",   _run_devpost),
-    ("HackerEarth",     "Hackathons",   _run_hackerearth),
-    ("Unstop",          "Internships",  _run_unstop_internships),
-    ("Buddy4Study",     "Scholarships", _run_buddy4study),
-    ("LinkedIn (all)",  "Jobs",         _run_linkedin_all),
-    ("Indeed",          "Jobs",         _run_indeed_jobs),
-]
+SCRAPERS = {
+    "unstop-hackathons": ("Unstop", "Hackathons", _run_unstop_hackathons),
+    "devfolio": ("Devfolio", "Hackathons", _run_devfolio),
+    "devpost": ("Devpost", "Hackathons", _run_devpost),
+    "hackerearth": ("HackerEarth", "Hackathons", _run_hackerearth),
+    "unstop-internships": ("Unstop", "Internships", _run_unstop_internships),
+    "buddy4study": ("Buddy4Study", "Scholarships", _run_buddy4study),
+    "linkedin": ("LinkedIn (all)", "Jobs", _run_linkedin_all),
+    "indeed": ("Indeed", "Jobs", _run_indeed_jobs),
+}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -388,6 +389,9 @@ def _run_isolated(
 
 def run_all_scrapers(trigger: str = "schedule") -> dict:
     global _run_count
+    if not ENABLE_SCRAPING:
+        raise RuntimeError("Scraping disabled")
+    active = [SCRAPERS[source_id] for source_id in ENABLED_SOURCES]
     _run_count += 1
 
     ts    = datetime.now().strftime("%Y-%m-%d  %H:%M:%S")
@@ -395,14 +399,14 @@ def run_all_scrapers(trigger: str = "schedule") -> dict:
     _banner(f"RUN #{_run_count}   {ts}   (trigger: {trigger})")
 
     category_totals: dict[str, dict] = {}
-    for _, cat, _ in SCRAPERS:
+    for _, cat, _ in active:
         if cat not in category_totals:
             category_totals[cat] = {"new": 0, "updated": 0, "removed": 0}
 
     failed: list[str] = []
 
-    for i, (name, category, fn) in enumerate(SCRAPERS, 1):
-        result = _run_isolated(i, len(SCRAPERS), name, category, fn)
+    for i, (name, category, fn) in enumerate(active, 1):
+        result = _run_isolated(i, len(active), name, category, fn)
         if result is None:
             failed.append(f"{name} ({category})")
         else:
@@ -412,7 +416,7 @@ def run_all_scrapers(trigger: str = "schedule") -> dict:
             category_totals[category]["removed"] += removed
 
     elapsed = round((datetime.now() - start).total_seconds())
-    col_w   = max(len(c) for c in category_totals)
+    col_w   = max((len(c) for c in category_totals), default=0)
 
     _banner(f"SUMMARY   {elapsed}s total")
     for cat, t in category_totals.items():
@@ -512,7 +516,7 @@ def _run_in_background(trigger: str) -> bool:
 #                    Returns 409 if a run is already in progress.
 #
 # Set TRIGGER_SECRET to require an "X-Trigger-Secret" header on POST /scrape.
-# Set ALLOWED_ORIGIN to lock CORS to your frontend's domain (default "*").
+# Leave ALLOWED_ORIGIN unset for server-to-server use. Never expose the trigger secret to frontend code.
 
 from flask import Flask, jsonify, request
 
@@ -521,6 +525,8 @@ app = Flask(__name__)
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "")
 TRIGGER_SECRET = os.environ.get("TRIGGER_SECRET", "")
 ENABLE_SCRAPING = os.environ.get("ENABLE_SCRAPING", "false").lower() == "true"
+SCRAPE_ON_STARTUP = os.environ.get("SCRAPE_ON_STARTUP", "false").lower() == "true"
+ENABLED_SOURCES = enabled_sources(os.environ.get("ENABLED_SOURCES", ""), ENABLE_SCRAPING)
 
 def _authorized():
     return bool(TRIGGER_SECRET) and hmac.compare_digest(request.headers.get("X-Trigger-Secret", "").encode(), TRIGGER_SECRET.encode())
@@ -537,7 +543,7 @@ def _cors(resp):
 
 @app.route("/", methods=["GET"])
 def _health():
-    return jsonify(ok=True, service="xShare Scheduler", run_count=_run_count)
+    return jsonify(ok=True, service="xShare Scheduler", run_count=_run_count, scraping_enabled=ENABLE_SCRAPING)
 
 
 @app.route("/status", methods=["GET"])
@@ -564,13 +570,11 @@ def _scrape_route():
 
 
 def _start_scheduler() -> None:
-    """Run the first scrape on boot, then arm the 6-hour background schedule."""
+    """Arm the 6-hour schedule; an immediate run requires explicit opt-in."""
     _banner("xShare Scheduler  v8  (web-triggerable)")
     print()
     print("  Schedule:  every 6 hours  +  manual POST /scrape")
-    print("  Sources:   Unstop · Devfolio · Devpost · HackerEarth")
-    print("             Unstop Internships · Buddy4Study Scholarships")
-    print("             LinkedIn Jobs (4 roles merged) · Indeed Jobs  (Apify)")
+    print("  Enabled sources: " + (", ".join(ENABLED_SOURCES) or "none"))
     print()
     print("  Timezone:  Asia/Kolkata")
 
@@ -586,7 +590,8 @@ def _start_scheduler() -> None:
 
     # First run on boot, in the background, so the web server can bind to $PORT
     # immediately (Render marks the deploy healthy as soon as the port is open).
-    _run_in_background(trigger="startup")
+    if SCRAPE_ON_STARTUP:
+        _run_in_background(trigger="startup")
 
     scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
     scheduler.add_job(
