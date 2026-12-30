@@ -1,90 +1,144 @@
 <h1 align="center">XShare Scraper</h1>
-<p align="center"><b>Scheduled ingestion service · Multi-source connectors · Supabase synchronization</b></p>
-<p align="center">Python 3.12 · Playwright · APScheduler · Supabase · Flask</p>
+<p align="center"><b>Multi-source opportunity ingestion · Scheduled synchronization · Auditable data quality</b><br/>Python pipeline and operational service for the XShare career opportunity dashboard.</p>
+<p align="center">
+  <a href="https://xshare-dashboard.vercel.app/"><img src="https://img.shields.io/badge/Live_Pipeline_Tour-2563EB?style=flat-square&logo=vercel&logoColor=white" alt="Live pipeline tour"/></a>
+  <a href="https://github.com/shayantanghosh-dev/xshare-scraper/actions/workflows/ci.yml"><img src="https://github.com/shayantanghosh-dev/xshare-scraper/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"/></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python_3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"/></a>
+  <a href="https://playwright.dev/python/"><img src="https://img.shields.io/badge/Playwright-2EAD33?style=flat-square&logo=playwright&logoColor=white" alt="Playwright"/></a>
+  <a href="https://supabase.com/"><img src="https://img.shields.io/badge/Supabase-3ECF8E?style=flat-square&logo=supabase&logoColor=black" alt="Supabase"/></a>
+  <a href="https://apscheduler.readthedocs.io/"><img src="https://img.shields.io/badge/APScheduler-475569?style=flat-square" alt="APScheduler"/></a>
+  <a href="https://flask.palletsprojects.com/"><img src="https://img.shields.io/badge/Flask-000000?style=flat-square&logo=flask&logoColor=white" alt="Flask"/></a>
+  <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"/></a>
+</p>
+<p align="center"><a href="#offline-demo">Demo</a> · <a href="#architecture">Architecture</a> · <a href="#data-integrity">Data integrity</a> · <a href="#local-development">Setup</a> · <a href="#operational-api">API</a> · <a href="#verification">Verification</a> · <a href="https://github.com/shayantanghosh-dev/XShare-Dashboard">Dashboard</a></p>
+
+---
 
 ## Overview
 
-Built as part of the XShare Software Development Internship (Jan–Apr 2026), this service consolidates external career opportunities into PostgreSQL, automatically refreshes configured sources and deduplicates listings by stable source URL. The React companion provides the user-facing presentation.
+Built during my Software Development Internship at XShare (Jan–Apr 2026), this service is the ingestion layer of the XShare career opportunity product. It separates source-specific acquisition, validation and deduplication, database persistence and scheduling from the React user interface. The scheduled service is configured for a six-hour refresh interval when enabled; individual connectors can use browser automation, direct HTTP or authorized Apify tasks.
 
+## Offline demo
 
-Python 3.12 ingestion service for XShare. Playwright handles browser-dependent sources; Requests handles direct HTTP sources; Apify tasks supply LinkedIn and Indeed jobs. APScheduler runs every six hours, with an optional startup run. Flask/Waitress exposes health and authenticated operational endpoints.
+Open the [live dashboard](https://xshare-dashboard.vercel.app/), select **Explore sample workspace**, then **Pipeline**. The report shows an actual execution of the synchronization helper against a synthetic in-memory database. It is reproducible without credentials, paid APIs, external websites or database writes.
+
+```bash
+python demo_pipeline.py --output pipeline-report.json
+python -m unittest discover -s tests -v
+```
+
+| Category | Received | Inserted | Duplicate | Rejected | Replay inserts |
+|---|---:|---:|---:|---:|---:|
+| Hackathons | 5 | 3 | 1 | 1 | 0 |
+| Internships | 5 | 3 | 1 | 1 | 0 |
+| Jobs | 6 | 4 | 1 | 1 | 0 |
+| Scholarships | 5 | 3 | 1 | 1 | 0 |
+| **Total** | **21** | **13** | **4** | **4** | **0** |
+
+The second run reports 13 updates and zero deletions, preserving stable keys. The same exported JSON powers the dashboard's sample listings. GitHub Actions generates a downloadable report artifact after each successful verification run.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    S["Authorized sources / Apify tasks"] --> C["Source-specific connectors"]
-    A["APScheduler: six-hour cadence"] --> C
-    C --> V["Normalize, deduplicate and batch upsert"]
-    V --> D[("Supabase PostgreSQL")]
-    D --> W["XShare Dashboard"]
-    H["Flask health / protected trigger"] --> A
+  A["Authorized source / Apify task"] --> B["Source adapter"]
+  T["APScheduler: every 6 hours"] --> B
+  H["Flask health / protected trigger"] --> T
+  B --> V["Validate URL and normalize"]
+  V --> Q["Deduplicate and batch upsert"]
+  Q --> D[("Supabase PostgreSQL")]
+  D --> W["React dashboard"]
+  F["Synthetic fixture input"] --> Q
+  Q -. "Offline demo only" .-> M["In-memory sink + JSON report"]
 ```
 
 ### Connector scope
 
-| Source category | Connectors |
+| Category | Existing connector coverage |
 |---|---|
 | Hackathons | Unstop, Devfolio, Devpost, HackerEarth |
 | Internships | Unstop internships |
 | Scholarships | Buddy4Study |
-| Jobs | LinkedIn and Indeed via authorized Apify tasks |
+| Jobs | LinkedIn and Indeed through optional authorized Apify tasks |
 
-Only explicitly enabled, authorized sources run. No public live ingestion claim is made; refer to the configuration and verification steps below.
+These are implemented connector paths, not a claim of current source availability or permission. Only verified, authorized, explicitly enabled sources should run.
 
-Companion frontend: [XShare Dashboard](https://github.com/shayantanghosh-dev/XShare-Dashboard).
+## Data integrity
 
-## Technology stack
+- Validate HTTP(S) URL keys, reject malformed URLs, credentials and invalid ports, and ignore non-record inputs.
+- Deduplicate by exact URL (scholarships: `detail_url`), retaining the last distinct record per key.
+- Read existing keys and batch upsert with a database unique constraint; count inserts and updates.
+- Retain records absent from a subsequent scrape. Absence does not prove expiry; do not automatically delete listings.
+- Reject invalid batch size and propagate database failures. Batches are not transactional across the entire run; a later failure can leave earlier batches committed.
+- Process-local locking prevents overlap between scheduled and manual runs within one scheduler instance.
 
-Python 3.12, Playwright, Requests, BeautifulSoup, feedparser, Supabase, APScheduler, Flask, Waitress and Docker. Apify integrations are optional and require authorized tasks.
+## Local development
 
-## Project structure
+The offline demo requires only Python 3.12's standard library. To run the actual scheduler, install dependencies in a dedicated environment:
 
-```text
-connectors/        Source-specific ingestion modules
-utils/             Supabase client and synchronization helpers
-main_scheduler.py  Scheduling and operational HTTP endpoints
-tests/             Synchronization unit tests
-Dockerfile         Container runtime and Chromium dependencies
+```bash
+python -m venv .venv
+# Activate .venv for your operating system.
+python -m pip install -r requirements.txt
+python -m pip check
+python -m playwright install chromium
+python -m unittest discover -s tests -v
 ```
 
-## Local setup (Windows)
+Copy `.env.example` to `.env`. Configure privately in your runtime, never in source control:
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_KEY` | Server-side database access; dedicate a disposable database for tests |
+| `TRIGGER_SECRET` | Long random secret required by operational endpoints |
+| `ENABLE_SCRAPING` | Defaults to false |
+| `ENABLED_SOURCES` | Explicit authorized source allowlist |
+| `SCRAPE_ON_STARTUP` | Defaults to false |
+| `APIFY_TOKEN`, task IDs | Optional; configure only authorized tasks with known costs |
+| `ALLOWED_ORIGIN` | Optional, restricted operational caller origin |
+
+Allowed source IDs: `unstop-hackathons,devfolio,devpost,hackerearth,unstop-internships,buddy4study,linkedin,indeed`. Keep scraping disabled until source authorization, schema and cost controls are confirmed. Direct connector scripts can write independently; do not run those against production without review.
+
+```bash
+python test_connection.py
+python main_scheduler.py
 ```
 
-Copy `.env.example` to `.env`. Set the Supabase URL and server-side key (never put this key in the frontend). Use a dedicated demo database; review the dashboard repository's SQL files. Configure a long random `TRIGGER_SECRET` for operational endpoints. Optional Apify token and task IDs must belong to your authorized account; blank task IDs skip jobs. Keep `ENABLE_SCRAPING=false` until database verification is complete. To enable scheduled ingestion, set `ENABLE_SCRAPING=true` and list only verified and authorized sources in `ENABLED_SOURCES` (comma-separated: `unstop-hackathons,devfolio,devpost,hackerearth,unstop-internships,buddy4study,linkedin,indeed`). Startup runs are off unless `SCRAPE_ON_STARTUP=true`; otherwise the scheduler waits for the first six-hour interval or a server-side authenticated trigger. Never put `TRIGGER_SECRET` in the frontend. If you plan continuous scheduled ingestion, a service that sleeps on idle is not a reliable scheduler. Direct connector scripts can write independently of this scheduler flag; do not run them against production.
+## Operational API
 
-```powershell
-.\.venv\Scripts\python.exe test_connection.py
-.\.venv\Scripts\python.exe main_scheduler.py
-```
+| Endpoint | Access | Purpose |
+|---|---|---|
+| `GET /` | Public health | Service state and whether scraping is enabled |
+| `GET /status` | `X-Trigger-Secret` | Last run summary and current status |
+| `POST /scrape` | `X-Trigger-Secret` | Start an authorized run; 202 accepted, 409 busy or 503 disabled |
 
-GET `/` is a public health check that reports whether scraping is enabled; GET `/status` and POST `/scrape` require `X-Trigger-Secret`. With scraping disabled, authorized POST returns 503; when enabled, it returns 202 or 409 if busy. Run one scheduler instance only (the lock is process-local).
+Never place the trigger secret or Supabase server-side key in frontend code. Run one scheduler instance because locking is process-local.
 
-## Docker
+## Docker deployment
 
-```powershell
+```bash
 docker build -t xshare-scraper .
 docker run --rm --env-file .env -p 127.0.0.1:8080:8080 xshare-scraper
 ```
 
-In a second terminal: `Invoke-RestMethod http://localhost:8080/`. Docker installs Chromium and Linux dependencies at build time. On Render use a Docker web service, configure environment variables in the dashboard, and set health check path `/`. Enable scraping only after testing with a disposable database and confirming source permissions, terms and Apify costs.
+Use the root health endpoint for monitoring. An idle-sleep free web service is not a reliable continuous six-hour scheduler. The public portfolio demo is the static Vercel dashboard and generated fixture report; **no active external scraping service is claimed**. Actual continuous ingestion requires an authorized environment with reliable scheduling and credentials.
 
-## Data integrity
+## Repository structure
 
-Records are deduplicated and upserted using URL (scholarships: detail_url). These columns need unique constraints. Existing rows are retained when absent from a scrape; absence is not proof of expiry. This deliberately trades automatic deletion for safety. Implement verified expiry/retention separately. Partial batches can still commit before a later batch fails; counts are not transactional. Source APIs can change, and some connectors can return incomplete or empty results. Live source behavior is not verified by offline tests.
+```text
+connectors/         Source-specific adapters
+utils/              Supabase client, configuration and sync logic
+fixtures/           Fictional listings used in offline validation
+demo_pipeline.py    Deterministic fixture transformation and replay
+main_scheduler.py   Scheduler and protected operational API
+tests/              Unit and pipeline regression tests
+Dockerfile          Runtime and Chromium installation
+.github/            Offline CI and report artifact
+```
 
-Dependencies are bounded where appropriate but not fully locked or security-audited in this delivery. Run a Python dependency audit (e.g. pip-audit in a separate tooling environment) and record tested versions before deployment.
+## Verification
 
-## Operational verification and release status
-
-Synchronization and scheduler-configuration unit tests cover deduplication and explicit source opt-in. Python syntax checks, Docker build and health endpoint checks were reported as passing during development. Live ingestion, Chromium source interactions and Apify integrations require further verification. No active hosted deployment is claimed.
+The CI checks scheduler opt-in and allowlists, duplicate/invalid URL handling, retention, failure propagation, deterministic report generation and idempotent replay. Python compilation covers connector and scheduler source. Live source behavior, actual browser-dependent source collection, external API usage and production database integration are not exercised by the offline test suite. Python requirements remain bounded where appropriate but not fully locked or dependency-audited; audit and record tested versions before enabling live collection.
 
 ---
 

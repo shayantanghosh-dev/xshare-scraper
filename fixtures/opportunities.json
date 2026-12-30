@@ -1,0 +1,23 @@
+{
+  "hackathons": [
+    {"title":"Civic Data Sprint","tagline":"Build accessible public-data tools","source":"devfolio","isOnline":true,"location":"Online","daysLeft":"18 days","prize":"₹50,000","themes":["Data Science","Social Impact"],"participants":"120"},
+    {"title":"Cloud Systems Challenge","tagline":"Prototype resilient backend systems","source":"devpost","isOnline":false,"location":"Bengaluru","daysLeft":"25 days","prize":"₹75,000","themes":["Cloud","DevOps"],"participants":"86"},
+    {"title":"Green Tech Buildathon","tagline":"Design sustainable software solutions","source":"unstop","isOnline":true,"location":"Online","daysLeft":"10 days","prize":"₹30,000","themes":["Sustainability","AI"],"participants":"204"}
+  ],
+  "internships": [
+    {"title":"Backend Engineering Intern","company":"Example Atlas Labs","domain":"Software Engineering","tagline":"Develop REST APIs and integration tests","isRemote":true,"location":"Remote","source":"unstop","duration":"3 months","stipend":"₹20,000/month","daysLeft":"14 days","skills":["Python","FastAPI","SQL"],"applicants":"48"},
+    {"title":"Data Analytics Intern","company":"Example Meridian Studio","domain":"Data Analytics","tagline":"Create reporting dashboards and clean datasets","isRemote":false,"location":"Kolkata","source":"internshala","duration":"6 months","stipend":"₹15,000/month","daysLeft":"21 days","skills":["Python","SQL","Power BI"],"applicants":"32"},
+    {"title":"Frontend Engineering Intern","company":"Example Northstar Works","domain":"Software Engineering","tagline":"Build accessible React interfaces","isRemote":true,"location":"Remote","source":"linkedin","duration":"3 months","stipend":"₹18,000/month","daysLeft":"7 days","skills":["React","TypeScript","CSS"],"applicants":"65"}
+  ],
+  "jobs": [
+    {"title":"Junior Full Stack Engineer","company":"Example Atlas Labs","location":"Bengaluru","work_mode":"Hybrid","employment_type":"Full-time","experience_level":"Entry level","salary":"₹6,00,000/year","source":"linkedin","description":"Build REST services and accessible web applications.","skills":["React","Java","SQL"],"applicants":"34"},
+    {"title":"Associate Data Analyst","company":"Example Meridian Studio","location":"Remote","work_mode":"Remote","employment_type":"Full-time","experience_level":"Entry level","salary":"₹5,00,000/year","source":"indeed","description":"Analyze synthetic datasets and create reports.","skills":["SQL","Python","Excel"],"applicants":"71"},
+    {"title":"Graduate Software Engineer","company":"Example Northstar Works","location":"Hyderabad","work_mode":"On-site","employment_type":"Full-time","experience_level":"Entry level","salary":"₹7,00,000/year","source":"naukri","description":"Develop tested backend applications.","skills":["Java","Spring Boot","PostgreSQL"],"applicants":"55"},
+    {"title":"Junior QA Engineer","company":"Example Harbor Systems","location":"Remote","work_mode":"Remote","employment_type":"Contract","experience_level":"Entry level","salary":"₹4,20,000/year","source":"indeed","description":"Automate regression testing and verify releases.","skills":["Playwright","Python","Git"],"applicants":"29"}
+  ],
+  "scholarships": [
+    {"name":"Example STEM Access Grant","provider":"Example Learning Trust","category":"Merit-based","eligibility":"Undergraduate STEM students","amount":"₹40,000","mode":"Live","deadline_offset":20},
+    {"name":"Example Digital Skills Award","provider":"Example Future Foundation","category":"Need-based","eligibility":"Students pursuing technical education","amount":"₹25,000","mode":"Live","deadline_offset":12},
+    {"name":"Example Research Fellowship","provider":"Example Learning Trust","category":"Research","eligibility":"Final-year undergraduates","amount":"₹60,000","mode":"Upcoming","deadline_offset":45}
+  ]
+}

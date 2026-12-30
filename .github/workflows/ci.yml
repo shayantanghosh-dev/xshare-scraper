@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q connectors utils main_scheduler.py demo_pipeline.py
+      - run: python demo_pipeline.py --output pipeline-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-pipeline-report
+          path: pipeline-report.json
+          retention-days: 7
