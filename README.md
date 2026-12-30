@@ -14,6 +14,8 @@
 
 ---
 
+![Live XShare synthetic ingestion report](docs/screenshots/pipeline.jpg)
+
 ## Overview
 
 Built during my Software Development Internship at XShare (Jan–Apr 2026), this service is the ingestion layer of the XShare career opportunity product. It separates source-specific acquisition, validation and deduplication, database persistence and scheduling from the React user interface. The scheduled service is configured for a six-hour refresh interval when enabled; individual connectors can use browser automation, direct HTTP or authorized Apify tasks.
@@ -138,7 +140,9 @@ Dockerfile          Runtime and Chromium installation
 
 ## Verification
 
-The CI checks scheduler opt-in and allowlists, duplicate/invalid URL handling, retention, failure propagation, deterministic report generation and idempotent replay. Python compilation covers connector and scheduler source. Live source behavior, actual browser-dependent source collection, external API usage and production database integration are not exercised by the offline test suite. Python requirements remain bounded where appropriate but not fully locked or dependency-audited; audit and record tested versions before enabling live collection.
+The CI checks scheduler opt-in and allowlists, duplicate/invalid URL handling, retention, failure propagation, deterministic report generation and idempotent replay. Python compilation covers connector and scheduler source. A separate CI job installs the runtime dependencies, checks dependency consistency and exercises the Flask health, authorization, disabled-trigger, accepted and busy response contracts with a mocked database and disabled external sources. Run the HTTP integration suite locally after installing requirements: `python -m unittest discover -s tests -p "integration_scheduler_api.py" -v`. The offline unit suite requires no third-party packages.
+
+Live source behavior, actual browser-dependent source collection, external API usage and production database integration are not exercised by the offline test suite. Python requirements remain bounded where appropriate but not fully locked or dependency-audited; audit and record tested versions before enabling live collection.
 
 ---
 
