@@ -5,7 +5,7 @@
 # Scraping
 playwright>=1.40.0
 requests>=2.31.0
-beautifulsoup4>=4.12.0
+beautifulsoup4>=4.15.0
 feedparser>=6.0.0
 
 # Data
