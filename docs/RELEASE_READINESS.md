@@ -17,7 +17,7 @@ Audit scope: 30 December 2026. This is an engineering portfolio release with syn
 | Deployment pipeline | CI runs offline fixture and mocked HTTP integration; Docker deploy instructions; no active public scraping claimed. |
 | Application monitoring | Public service health and protected last-run status, per-run summaries; continuous scheduler needs a reliable host. |
 | Request logging | Generated request IDs, status, endpoint and elapsed time for protected operations; no token/header or query string logging. |
-| Performance testing | Batch upserts with bounded batch sizes and deterministic fixture replay; real throughput and source latency not benchmarked. |
+| Performance testing | Batch upserts with bounded batch sizes and deterministic fixture replay; offline 11,000-row synthetic deduplication regression test repeated five times, with a 5-second maximum budget; local median 119.3 ms and maximum 152.5 ms. Real source latency and sustained production throughput not benchmarked. |
 | Accessibility | Operational HTTP service has no visual UI; accessible pipeline tour is in XShare Dashboard. |
 | Mobile responsiveness | No mobile UI; dashboard is the user-facing surface. |
 | Backup and recovery | Back up Supabase on authorized plan, preserve source/configuration metadata, and replay fixture to verify idempotency. No production restore exercise. |
