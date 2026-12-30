@@ -1,7 +1,7 @@
 <h1 align="center">XShare Scraper</h1>
 <p align="center"><b>Multi-source opportunity ingestion · Scheduled synchronization · Auditable data quality</b><br/>Python pipeline and operational service for the XShare career opportunity dashboard.</p>
 <p align="center">
-  <a href="https://xshare-dashboard.vercel.app/"><img src="https://img.shields.io/badge/Live_Pipeline_Tour-2563EB?style=flat-square&logo=vercel&logoColor=white" alt="Live pipeline tour"/></a>
+  <a href="https://xshare-dashboard.vercel.app/"><img src="https://img.shields.io/badge/Live_Pipeline_Tour-4F46E5?style=flat-square&logo=vercel&logoColor=white" alt="Live pipeline tour"/></a>
   <a href="https://github.com/shayantanghosh-dev/xshare-scraper/actions/workflows/ci.yml"><img src="https://github.com/shayantanghosh-dev/xshare-scraper/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python_3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"/></a>
   <a href="https://playwright.dev/python/"><img src="https://img.shields.io/badge/Playwright-2EAD33?style=flat-square&logo=playwright&logoColor=white" alt="Playwright"/></a>
@@ -10,15 +10,14 @@
   <a href="https://flask.palletsprojects.com/"><img src="https://img.shields.io/badge/Flask-000000?style=flat-square&logo=flask&logoColor=white" alt="Flask"/></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"/></a>
 </p>
-<p align="center"><a href="#offline-demo">Demo</a> · <a href="#architecture">Architecture</a> · <a href="#data-integrity">Data integrity</a> · <a href="#local-development">Setup</a> · <a href="#operational-api">API</a> · <a href="#verification">Verification</a> · <a href="https://github.com/shayantanghosh-dev/XShare-Dashboard">Dashboard</a></p>
 
----
-
-![Live XShare synthetic ingestion report](docs/screenshots/pipeline.jpg)
+[![Live XShare synthetic ingestion report](docs/screenshots/pipeline.jpg)](docs/screenshots/pipeline.jpg)
 
 ## Overview
 
 Built during my Software Development Internship at XShare (Jan–Apr 2026), this service is the ingestion layer of the XShare career opportunity product. It separates source-specific acquisition, validation and deduplication, database persistence and scheduling from the React user interface. The scheduled service is configured for a six-hour refresh interval when enabled; individual connectors can use browser automation, direct HTTP or authorized Apify tasks.
+
+**[Explore the pipeline demo](https://xshare-dashboard.vercel.app/)** · [Offline demo](#offline-demo) · [Architecture](#architecture) · [Data integrity](#data-integrity) · [Local setup](#local-development) · [API](#operational-api) · [Testing](#verification) · [Dashboard](https://github.com/shayantanghosh-dev/XShare-Dashboard)
 
 ## Offline demo
 
