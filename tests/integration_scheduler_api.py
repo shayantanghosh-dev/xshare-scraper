@@ -16,6 +16,7 @@ with patch("supabase.create_client", return_value=Mock(name="offline_database"))
 
 class SchedulerApiTests(unittest.TestCase):
     def setUp(self):
+        scheduler._http_limiter = scheduler.RequestLimiter()
         self.client = scheduler.app.test_client()
         self.headers = {"X-Trigger-Secret": "offline-test-trigger"}
         scheduler.supabase.reset_mock()
@@ -41,6 +42,16 @@ class SchedulerApiTests(unittest.TestCase):
                 start.assert_called_once_with(trigger="manual")
             with patch.object(scheduler, "_run_in_background", return_value=False):
                 self.assertEqual(self.client.post("/scrape", headers=self.headers).status_code, 409)
+
+    def test_request_limit_and_privacy_headers(self):
+        for _ in range(30):
+            self.assertEqual(self.client.get("/status").status_code, 401)
+        response = self.client.get("/status")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "60")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertTrue(response.headers["X-Request-ID"])
+        self.assertEqual(self.client.get("/").status_code, 200)
 
     def test_empty_secret_fails_closed(self):
         with patch.object(scheduler, "TRIGGER_SECRET", ""):
