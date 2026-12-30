@@ -21,5 +21,5 @@ APScheduler>=3.10.0,<4
 python-dotenv>=1.0.0
 
 # Manual Button
-flask>=3.1.2,<4
+flask>=3.1.3,<4
 waitress>=3.0.2,<4
