@@ -17,13 +17,15 @@
 
 Built during my Software Development Internship at XShare (Jan–Apr 2026), this service is the ingestion layer of the XShare career opportunity product. It separates source-specific acquisition, validation and deduplication, database persistence and scheduling from the React user interface. The scheduled service is configured for a six-hour refresh interval when enabled; individual connectors can use browser automation, direct HTTP or authorized Apify tasks.
 
-**[Explore the pipeline demo](https://xshare-dashboard.vercel.app/)** · [Offline demo](#offline-demo) · [Architecture](#architecture) · [Data integrity](#data-integrity) · [Local setup](#local-development) · [API](#operational-api) · [Testing](#verification) · [Dashboard](https://github.com/shayantanghosh-dev/XShare-Dashboard)
+**[Explore the pipeline demo](https://xshare-dashboard.vercel.app/)** · [Offline demo](#offline-demo) · [Architecture](#architecture) · [Data integrity](#data-integrity) · [Local setup](#local-development) · [API](#operational-api) · [Testing](#verification) · [Deployment](#docker-deployment) · [Release readiness](docs/RELEASE_READINESS.md) · [Dashboard](https://github.com/shayantanghosh-dev/XShare-Dashboard)
 
 ## Offline demo
 
 Open the [live dashboard](https://xshare-dashboard.vercel.app/), select **Explore sample workspace**, then **Pipeline**. The report shows an actual execution of the synchronization helper against a synthetic in-memory database. It is reproducible without credentials, paid APIs, external websites or database writes.
 
 ```bash
+git clone https://github.com/shayantanghosh-dev/xshare-scraper.git
+cd xshare-scraper
 python demo_pipeline.py --output pipeline-report.json
 python -m unittest discover -s tests -v
 ```
@@ -36,7 +38,7 @@ python -m unittest discover -s tests -v
 | Scholarships | 5 | 3 | 1 | 1 | 0 |
 | **Total** | **21** | **13** | **4** | **4** | **0** |
 
-The second run reports 13 updates and zero deletions, preserving stable keys. The same exported JSON powers the dashboard's sample listings. GitHub Actions generates a downloadable report artifact after each successful verification run.
+The second run reports 13 updates and zero deletions, preserving stable keys. The [committed dashboard report](https://github.com/shayantanghosh-dev/XShare-Dashboard/blob/main/src/demo/pipeline-report.json) powers the fictional sample listings. GitHub Actions generates a downloadable artifact after each successful offline-pipeline run, retained seven days.
 
 ## Architecture
 
@@ -79,7 +81,7 @@ The offline demo requires only Python 3.12's standard library. To run the actual
 
 ```bash
 python -m venv .venv
-# Activate .venv for your operating system.
+source .venv/bin/activate # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m pip check
 python -m playwright install chromium
@@ -113,7 +115,7 @@ python main_scheduler.py
 | `GET /status` | `X-Trigger-Secret` | Last run summary and current status |
 | `POST /scrape` | `X-Trigger-Secret` | Start an authorized run; 202 accepted, 409 busy or 503 disabled |
 
-Never place the trigger secret or Supabase server-side key in frontend code. Run one scheduler instance because locking is process-local.
+Never place the trigger secret or Supabase server-side key in frontend code. Run one scheduler instance because locking and the 30 protected requests/minute per-client limit are process-local. A 429 response includes Retry-After. Operational logs include generated correlation IDs, endpoint, status and duration, not request credentials.
 
 ## Docker deployment
 
@@ -139,7 +141,7 @@ Dockerfile          Runtime and Chromium installation
 
 ## Verification
 
-The CI checks scheduler opt-in and allowlists, duplicate/invalid URL handling, retention, failure propagation, deterministic report generation and idempotent replay. Python compilation covers connector and scheduler source. A separate CI job installs the runtime dependencies, checks dependency consistency and exercises the Flask health, authorization, disabled-trigger, accepted and busy response contracts with a mocked database and disabled external sources. Run the HTTP integration suite locally after installing requirements: `python -m unittest discover -s tests -p "integration_scheduler_api.py" -v`. The offline unit suite requires no third-party packages.
+The CI checks scheduler opt-in and allowlists, duplicate/invalid URL handling, retention, failure propagation, deterministic report generation and idempotent replay. Python compilation covers connector and scheduler source. A separate CI job installs the runtime dependencies, checks dependency consistency and exercises the Flask health, authorization, disabled-trigger, accepted and busy response contracts with a mocked database and disabled external sources. Run the HTTP integration suite locally after installing requirements: `python -m unittest discover -s tests -p "integration_scheduler_api.py" -v`. The offline unit suite requires no third-party packages. The separate weekly Python dependency audit and Dependabot configuration are intended to detect dependency advisories and compatible updates. [CI runs](https://github.com/shayantanghosh-dev/xshare-scraper/actions/workflows/ci.yml) · See the [20-control release readiness checklist](docs/RELEASE_READINESS.md) for security, testing, observability, operational limits and recovery procedures.
 
 Live source behavior, actual browser-dependent source collection, external API usage and production database integration are not exercised by the offline test suite. Python requirements remain bounded where appropriate but not fully locked or dependency-audited; audit and record tested versions before enabling live collection.
 

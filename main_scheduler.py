@@ -25,7 +25,6 @@ import asyncio
 import logging
 import os
 import sys
-import traceback
 from datetime import datetime, timezone
 
 # ── Flush stdout immediately so Render streams logs in real time ──────────────
@@ -378,8 +377,7 @@ def _run_isolated(
         print(f"  Done in {_elapsed(t0)}")
         return result
     except Exception as exc:
-        _fail(f"{name} ({category}) failed after {_elapsed(t0)}: {exc}")
-        traceback.print_exc()
+        _fail(f"{name} ({category}) failed after {_elapsed(t0)}: {type(exc).__name__}")
         return None
 
 
@@ -482,8 +480,7 @@ def _guarded_run(trigger: str, reserved: bool = False) -> bool:
             _status["last_summary"] = summary
         except Exception as exc:                       # safety net — keep the service alive
             _status["last_error"] = type(exc).__name__
-            _fail(f"Run crashed (trigger: {trigger}): {exc}")
-            traceback.print_exc()
+            _fail(f"Run crashed (trigger: {trigger}): {type(exc).__name__}")
         return True
     finally:
         _status.update(running=False, finished_at=datetime.now().isoformat())
@@ -518,9 +515,15 @@ def _run_in_background(trigger: str) -> bool:
 # Set TRIGGER_SECRET to require an "X-Trigger-Secret" header on POST /scrape.
 # Leave ALLOWED_ORIGIN unset for server-to-server use. Never expose the trigger secret to frontend code.
 
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
+from time import monotonic
+from uuid import uuid4
+from utils.request_guard import RequestLimiter
 
 app = Flask(__name__)
+_http_limiter = RequestLimiter()
+_http_log = logging.getLogger("scheduler.http")
+_http_log.setLevel(logging.INFO)
 
 ALLOWED_ORIGIN = os.environ.get("ALLOWED_ORIGIN", "")
 TRIGGER_SECRET = os.environ.get("TRIGGER_SECRET", "")
@@ -529,11 +532,31 @@ SCRAPE_ON_STARTUP = os.environ.get("SCRAPE_ON_STARTUP", "false").lower() == "tru
 ENABLED_SOURCES = enabled_sources(os.environ.get("ENABLED_SOURCES", ""), ENABLE_SCRAPING)
 
 def _authorized():
-    return bool(TRIGGER_SECRET) and hmac.compare_digest(request.headers.get("X-Trigger-Secret", "").encode(), TRIGGER_SECRET.encode())
+    supplied = request.headers.get("X-Trigger-Secret", "")
+    return bool(TRIGGER_SECRET) and len(supplied) <= 4096 and hmac.compare_digest(supplied.encode(), TRIGGER_SECRET.encode())
+
+
+@app.before_request
+def _guard():
+    g.request_id = uuid4().hex
+    g.started = monotonic()
+    if request.path in ("/status", "/scrape") and request.method != "OPTIONS":
+        if not _http_limiter.allow((request.remote_addr, "operations")):
+            response = jsonify(ok=False, error="rate_limited")
+            response.status_code = 429
+            response.headers["Retry-After"] = "60"
+            return response
 
 
 @app.after_request
 def _cors(resp):
+    resp.headers["X-Request-ID"] = g.request_id
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    if request.path in ("/status", "/scrape"):
+        _http_log.info("request_id=%s method=%s endpoint=%s status=%s duration_ms=%.1f",
+                       g.request_id, request.method, request.path, resp.status_code,
+                       (monotonic() - g.started) * 1000)
     if ALLOWED_ORIGIN:
         resp.headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
